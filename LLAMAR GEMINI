@@ -1,0 +1,103 @@
+// ======================================================
+// MENÚ DE AUDITORÍA IA
+// ======================================================
+function onOpen() {
+  const ui = SpreadsheetApp.getUi();
+  ui.createMenu("🧭 Panel de Coordinación")
+    .addItem("1️⃣ Traer valores desde Plantilla", "traerValoresDesdePlantilla")
+    .addItem("2️⃣ Extraer coordenadas desde enlaces", "extraerCoordenadasDesdeEnlaces")
+    .addItem("3️⃣ Generar enlaces de Google Maps", "generarEnlacesGoogleMaps")
+    .addItem("4️⃣ Auditar por inspector", "mostrarSelectorInspector")
+    .addToUi();
+}
+
+// ======================================================
+// MENÚ PARA SELECCIONAR INSPECTOR
+// ======================================================
+function mostrarSelectorInspector() {
+  const ui = SpreadsheetApp.getUi();
+  const hojas = ["SANTIAGO", "JUAN", "GERMAN", "FRANQUI"];
+  
+  const response = ui.prompt(
+    'Auditoría IA',
+    'Ingresa el nombre del inspector:\nSANTIAGO, JUAN, GERMAN, FRANQUI',
+    ui.ButtonSet.OK_CANCEL
+  );
+
+  if (response.getSelectedButton() != ui.Button.OK) return;
+
+  const inspector = response.getResponseText().toUpperCase().trim();
+  if (!hojas.includes(inspector)) {
+    ui.alert('❌ Hoja inválida. Debe ser: SANTIAGO, JUAN, GERMAN o FRANQUI.');
+    return;
+  }
+
+  auditarPorInspector(inspector);
+}
+
+// ======================================================
+// FUNCIÓN PRINCIPAL DE AUDITORÍA POR INSPECTOR
+// ======================================================
+function auditarPorInspector(inspector) {
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const hoja = ss.getSheetByName(inspector);
+    const hojaNovedades = ss.getSheetByName("NOVEDADES");
+    const ultimaFila = hoja.getLastRow();
+    const colorObjetivo = "#fff0db"; // amarillo
+    
+    // Obtiene valores y colores
+    const datos = hoja.getRange(2, 1, ultimaFila - 1, 10).getValues(); // A-J
+    const colores = hoja.getRange(2, 5, ultimaFila - 1, 1).getBackgrounds(); // columna E
+
+    for (let i = 0; i < datos.length; i++) {
+      const fila = datos[i];
+      const colorE = colores[i][0].toLowerCase();
+      const observacion = fila[8]; // columna I
+
+      // Filtrar: color amarillo en E + sin observación en I
+      if (colorE !== colorObjetivo || observacion) continue;
+
+      // Construir prompt para Gemini
+      const prompt = `
+Eres un analista experto en control operativo y auditoría de campo. Analiza los datos de una visita y redacta una observación profesional, técnica y objetiva sobre la coherencia entre tiempos, distancias y justificaciones.
+
+Datos:
+Código: ${fila[0]}
+Novedad: ${fila[1]}
+Coordenadas: ${fila[2]}
+Apertura: ${fila[3]}
+Duración: ${fila[4]}
+Traslado estimado: ${fila[5]}
+Zona: ${fila[6]}
+Evidencia: ${fila[9]}
+
+Instrucciones:
+1. Evalúa si el tiempo entre visitas es coherente con la distancia.
+2. Si en J hay motivos como almuerzo, tanqueo o validación de novedad, considéralo justificado.
+3. Si no hay justificación y el intervalo excede 20 minutos, marca 🚨 NOVEDAD ENCONTRADA.
+4. Si todo está bien, indica ✅ Sin novedad. Desplazamiento justificado.
+5. Redacta en tono profesional, tipo informe operativo, en un solo párrafo sin listas.
+      `;
+
+      // Llamada a Gemini API (debes reemplazar TU_API_KEY y URL según tu integración)
+      const observacionIA = llamarGemini(prompt);
+
+      // Escribir observación en columna I
+      hoja.getRange(i + 2, 9).setValue(observacionIA);
+
+      // Procesar resultado: colorear y copiar novedades
+      if (observacionIA.includes("🚨 NOVEDAD ENCONTRADA")) {
+        hoja.getRange(i + 2, 1).setBackground("red");
+        hojaNovedades.appendRow(fila);
+      } else if (observacionIA.includes("✅")) {
+        hoja.getRange(i + 2, 1).setBackground("green");
+      }
+    }
+
+    SpreadsheetApp.getUi().alert("✅ Auditoría completada para " + inspector);
+    
+  } catch (err) {
+    SpreadsheetApp.getUi().alert("⚠️ Error en auditoría IA: " + err.message);
+  }
+}
